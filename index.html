@@ -244,14 +244,14 @@
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
     // How long we wait for the person to speak (90 seconds)
-    const WAIT = 90000;
+    const WAIT = 20000;
 
     // Values that change while the app runs
     let L = 'en';      // chosen language
     let A = {};        // the person's confirmed answers
     let fails = 0;     // how many times we heard nothing
     let rec = null;    // the current speech recognition object
-
+    let session = 0; 
 
     /* =====================================================
        2. SMALL HELPER FUNCTIONS
@@ -293,10 +293,23 @@
        3. SPEAKING (the app talks)
        ===================================================== */
 
+        /* =====================================================
+       3. SPEAKING (the app talks)
+       ===================================================== */
+
+    // Stops any listening, so an old listener can never fire later
+    function stopListening() {
+      session++;
+      if (rec) {
+        try { rec.abort(); } catch (e) {}
+        rec = null;
+      }
+    }
+
     function speak(text, whenDone) {
+      stopListening();   // the microphone stays off while the app talks
       let finished = false;
 
-      // Make sure whenDone runs only once
       const done = () => {
         if (!finished) {
           finished = true;
@@ -314,7 +327,7 @@
         u.onerror = () => setTimeout(done, 300);
         speechSynthesis.speak(u);
 
-        // Safety check: some phones never say "finished", so we look every half second
+        // Some phones never say "finished", so check every half second
         const startedAt = Date.now();
         const check = () => {
           if (finished) return;
@@ -338,30 +351,30 @@
        ===================================================== */
 
     function listen(onHeard, lang, onGiveUp) {
-      // If the browser has no speech recognition, ask the person to type
       if (!SR) {
         showTyping(onHeard);
         return;
       }
 
+      stopListening();
+      const mySession = session;     // if session changes, this listener is dead
       const endTime = Date.now() + WAIT;
-      let gotAnswer = false;
-      let stopped = false;
+      let finished = false;
 
-      status('Listening... take your time', 'listening');
+      status('Listening...', 'listening');
+      $('heard').textContent = '';
 
-      // Start (or restart) listening. Chrome stops after a few quiet seconds,
-      // so we keep restarting until the 90 seconds are over.
       const begin = () => {
-        if (gotAnswer || stopped) return;
+        if (mySession !== session || finished) return;
 
-        // Time is up: say "could not hear", or offer typing after two misses
+        // 20 seconds with no answer
         if (Date.now() >= endTime) {
-          stopped = true;
+          finished = true;
+          stopListening();
           fails++;
           if (fails >= 2) {
             fails = 0;
-            (onGiveUp || showTyping)(onHeard);
+            (onGiveUp || showTyping)(onHeard);   // stop talking, show backup
           } else {
             speak(T[L].retry, () => listen(onHeard, lang, onGiveUp));
           }
@@ -370,30 +383,39 @@
 
         rec = new SR();
         rec.lang = lang || CODE[L];
-        rec.interimResults = false;
+        rec.interimResults = true;     // gives live text while the person speaks
         rec.maxAlternatives = 1;
 
-        // The person spoke: pass the words on
         rec.onresult = e => {
-          gotAnswer = true;
-          fails = 0;
-          onHeard(e.results[0][0].transcript);
+          if (mySession !== session || finished) return;
+          const last = e.results[e.results.length - 1];
+          const text = last[0].transcript;
+          $('heard').textContent = text;       // live feedback on screen
+          if (last.isFinal) {
+            finished = true;
+            fails = 0;
+            stopListening();
+            onHeard(text.trim());              // move on straight away
+          }
         };
 
-        // Something went wrong
         rec.onerror = e => {
+          if (mySession !== session) return;
+          $('heard').textContent = 'Mic message: ' + e.error;
           if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-            gotAnswer = true;
+            finished = true;
+            stopListening();
             showMicBlocked();
           } else if (e.error === 'language-not-supported') {
-            gotAnswer = true;
+            finished = true;
+            stopListening();
             showTyping(onHeard);
           }
         };
 
-        // Chrome stopped listening: start again after a short pause
+        // Chrome stops after quiet moments: start again until the 20 seconds end
         rec.onend = () => {
-          if (!gotAnswer && !stopped) setTimeout(begin, 400);
+          if (mySession === session && !finished) setTimeout(begin, 300);
         };
 
         try {
@@ -411,9 +433,12 @@
        5. BACKUP SCREENS (typing box, microphone blocked)
        ===================================================== */
 
-    // Typing box, used only when speech does not work
+    // Typing box and a SPEAK AGAIN button, shown when speech does not work
     function showTyping(onHeard) {
-      status('Type your answer', 'thinking');
+      stopListening();
+      status('Type, or speak again', 'thinking');
+
+      const again = { en: 'SPEAK AGAIN', bn: 'আবার বলুন', hi: 'फिर से बोलिए' }[L];
 
       const box = document.createElement('input');
       box.setAttribute('aria-label', 'Type your answer');
@@ -427,6 +452,13 @@
           }
         })
       );
+
+      $('area').appendChild(
+        makeButton(again, () => {
+          clearArea();
+          listen(onHeard);
+        })
+      );
     }
 
     // Shown when the person has blocked the microphone
@@ -437,7 +469,6 @@
         'Tap the lock icon next to the web address, choose Allow for the microphone, then tap TRY AGAIN.';
       $('area').appendChild(makeButton('TRY AGAIN', () => location.reload()));
     }
-
 
     /* =====================================================
        6. THE SCREENS, IN ORDER
@@ -562,14 +593,14 @@
       spoken = spoken.slice(0, 140);
 
       const onYes = () => {
-        if (rec && rec.abort) rec.abort();
+        stopListening();
         A[KEYS[index]] = heardText;
         if (index + 1 < KEYS.length) askQuestion(index + 1);
         else showComplaint();
       };
 
       const onNo = () => {
-        if (rec && rec.abort) rec.abort();
+        stopListening();
         askQuestion(index);
       };
 
@@ -625,6 +656,7 @@
       $('area').appendChild(box);
 
       const onYes = () => {
+                stopListening();
         // Copy the complaint to the clipboard
         if (navigator.clipboard) {
           navigator.clipboard.writeText(buildComplaint()).catch(() => {});
