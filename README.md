@@ -7,7 +7,7 @@ Built for the Scaler x Wispr Flow "India Runs on Voice" hackathon. Theme: public
 ## Links
 
 - Live demo: https://khushisingh-d.github.io/Complaint-saathi/
-- Demo video: https://youtu.be/hHHr6LKwIXo?feature=shared
+- Demo video: https://youtube.com/shorts/P0ZSwMX74AM?feature=shared
 
 ## Try it
 
