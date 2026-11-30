@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Complaint Saathi</title>
+
+  <style>
+    /* ---------- Colours used everywhere ---------- */
+    :root {
+      --navy: #0b1f4d;
+      --ink: #111111;
+      --green: #0a7a3d;
+      --blue: #1558d6;
+      --grey: #555555;
+      --line: #c9cfdc;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    /* ---------- Page layout ---------- */
+    body {
+      margin: 0;
+      padding: 16px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      font-family: system-ui, "Noto Sans Bengali", "Noto Sans Devanagari", sans-serif;
+      background: #ffffff;
+      color: var(--ink);
+    }
+
+    /* ---------- Top status line: Listening / Speaking / Thinking ---------- */
+    #status {
+      font-size: 22px;
+      font-weight: 700;
+      text-align: center;
+      min-height: 32px;
+    }
+
+    .listening { color: var(--green); }
+    .speaking  { color: var(--blue); }
+    .thinking  { color: var(--grey); }
+
+    /* ---------- "Step 2 of 8" ---------- */
+    #step {
+      text-align: center;
+      color: var(--grey);
+      font-size: 18px;
+      margin: 4px 0 8px;
+    }
+
+    /* ---------- The question shown in big text ---------- */
+    #q {
+      font-size: 28px;
+      font-weight: 700;
+      line-height: 1.35;
+      text-align: center;
+      margin: 12px 0;
+    }
+
+    /* ---------- What the app heard the person say ---------- */
+    #heard {
+      font-size: 22px;
+      text-align: center;
+      min-height: 28px;
+      margin-bottom: 10px;
+      word-break: break-word;
+    }
+
+    /* ---------- The area where buttons appear ---------- */
+    #area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 14px;
+    }
+
+    /* ---------- All buttons: big, dark, easy to see ---------- */
+    button {
+      min-height: 80px;
+      width: 100%;
+      border: 0;
+      border-radius: 16px;
+      background: var(--navy);
+      color: #ffffff;
+      font-size: 26px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button:focus-visible {
+      outline: 4px solid #f5b700;
+      outline-offset: 3px;
+    }
+
+    /* Two buttons side by side (YES / NO) */
+    .row {
+      display: flex;
+      gap: 14px;
+    }
+
+    /* Small "Start over" button in the bottom corner */
+    #restart {
+      width: auto;
+      min-height: 48px;
+      padding: 0 18px;
+      font-size: 18px;
+      align-self: flex-end;
+      margin-top: 12px;
+    }
+
+    /* The finished complaint text box */
+    #complaint {
+      white-space: pre-wrap;
+      border: 2px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+      font-size: 20px;
+      line-height: 1.45;
+      max-height: 46vh;
+      overflow: auto;
+    }
+
+    /* Typing box (used only if speech fails) */
+    input {
+      width: 100%;
+      min-height: 64px;
+      font-size: 24px;
+      padding: 0 14px;
+      border: 2px solid var(--navy);
+      border-radius: 12px;
+    }
+
+    /* The big START button on the first screen */
+    #start {
+      min-height: 42vh;
+      font-size: 40px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    #start svg {
+      width: 84px;
+      height: 84px;
+    }
+  </style>
+</head>
+
+<body>
+  <!-- Empty containers. The JavaScript below fills them in. -->
+  <div id="status" class="thinking" aria-live="polite"></div>
+  <div id="step"></div>
+  <div id="q"></div>
+  <div id="heard"></div>
+  <div id="area"></div>
+  <button id="restart" onclick="location.reload()">Start over</button>
+
+  <script>
+    /* =====================================================
+       1. SETTINGS AND TEXT
+       ===================================================== */
+
+    // Language codes used by the browser's speech tools
+    const CODE = {
+      bn: 'bn-IN',
+      hi: 'hi-IN',
+      en: 'en-IN'
+    };
+
+    // Everything the app says or shows, in three languages
+    const T = {
+      en: {
+        story:   "Tell me what happened, in your own words.",
+        amount:  "How much money was lost?",
+        when:    "When did it happen?",
+        mode:    "How was the money paid? UPI, card or bank transfer?",
+        who:     "What phone number or name did the other person use?",
+        asked:   "What did they ask you to do?",
+        confirm: "I heard: {x}. Is this correct?",
+        retry:   "I could not hear you. Please speak closer to the phone.",
+        noisy:   "It is noisy here. Please go to a quiet, private place, then tap START.",
+        intro:   "Here is your complaint.",
+        copyq:   "Copy this to take to the police or bank?",
+        done:    "Copied. You can also call 1930 or visit cybercrime.gov.in.",
+        yes:     "YES",
+        no:      "NO",
+        share:   "SHARE",
+        ok:      "OK"
+      },
+      bn: {
+        story:   "কী হয়েছে, নিজের কথায় বলুন।",
+        amount:  "কত টাকা গেছে?",
+        when:    "কবে হয়েছে?",
+        mode:    "কীভাবে টাকা গেছে? ইউপিআই, কার্ড, না ব্যাংক ট্রান্সফার?",
+        who:     "অপর ব্যক্তি কোন ফোন নম্বর বা নাম ব্যবহার করেছে?",
+        asked:   "তারা আপনাকে কী করতে বলেছিল?",
+        confirm: "আমি শুনেছি: {x}। ঠিক আছে?",
+        retry:   "শুনতে পাইনি। ফোনের কাছে এসে বলুন।",
+        noisy:   "এখানে খুব আওয়াজ। একটি শান্ত, নিরিবিলি জায়গায় গিয়ে START চাপুন।",
+        intro:   "এই আপনার অভিযোগ।",
+        copyq:   "পুলিশ বা ব্যাংকে নিয়ে যেতে কপি করব?",
+        done:    "কপি হয়েছে। ১৯৩০ নম্বরে ফোনও করতে পারেন।",
+        yes:     "হ্যাঁ",
+        no:      "না",
+        share:   "শেয়ার",
+        ok:      "ঠিক আছে"
+      },
+      hi: {
+        story:   "क्या हुआ, अपने शब्दों में बताइए।",
+        amount:  "कितने पैसे गए?",
+        when:    "कब हुआ?",
+        mode:    "पैसे कैसे गए? यूपीआई, कार्ड या बैंक ट्रांसफर?",
+        who:     "सामने वाले ने कौन सा फ़ोन नंबर या नाम इस्तेमाल किया?",
+        asked:   "उन्होंने आपसे क्या करने को कहा?",
+        confirm: "मैंने सुना: {x}। क्या यह सही है?",
+        retry:   "सुनाई नहीं दिया। फ़ोन के पास आकर बोलिए।",
+        noisy:   "यहाँ बहुत शोर है। कृपया शांत, निजी जगह जाकर START दबाइए।",
+        intro:   "यह आपकी शिकायत है।",
+        copyq:   "पुलिस या बैंक ले जाने के लिए कॉपी करूँ?",
+        done:    "कॉपी हो गया। आप 1930 पर फ़ोन भी कर सकते हैं।",
+        yes:     "हाँ",
+        no:      "नहीं",
+        share:   "शेयर",
+        ok:      "ठीक है"
+      }
+    };
+
+    // The questions, in order. Each name matches a line in T above.
+    const KEYS = ['story', 'amount', 'when', 'mode', 'who', 'asked'];
+
+    // Words that mean YES or NO when the person speaks
+    const YES = /yes|yeah|haan|\bha\b|han\b|ji\b|ঠিক|হ্যাঁ|হ্যা|হাঁ|हाँ|हां|हा\b|ठीक|सही/i;
+    const NO  = /\bno\b|nahi|\bna\b|nope|না|नहीं|नही|गलत/i;
+
+    // Browser speech recognition (Chrome calls it webkitSpeechRecognition)
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    // How long we wait for the person to speak (90 seconds)
+    const WAIT = 90000;
+
+    // Values that change while the app runs
+    let L = 'en';      // chosen language
+    let A = {};        // the person's confirmed answers
+    let fails = 0;     // how many times we heard nothing
+    let rec = null;    // the current speech recognition object
+
+
+    /* =====================================================
+       2. SMALL HELPER FUNCTIONS
+       ===================================================== */
+
+    // Shortcut: find an element by its id
+    const $ = id => document.getElementById(id);
+
+    // Change the status line at the top
+    function status(text, cssClass) {
+      $('status').textContent = text;
+      $('status').className = cssClass;
+    }
+
+    // Empty the button area and the "heard" line
+    function clearArea() {
+      $('area').innerHTML = '';
+      $('heard').textContent = '';
+    }
+
+    // Make one button
+    function makeButton(label, onClick, icon) {
+      const b = document.createElement('button');
+      b.textContent = (icon ? icon + ' ' : '') + label;
+      b.onclick = onClick;
+      return b;
+    }
+
+    // Put buttons side by side
+    function addRow(...buttons) {
+      const r = document.createElement('div');
+      r.className = 'row';
+      buttons.forEach(b => r.appendChild(b));
+      $('area').appendChild(r);
+    }
+
+
+    /* =====================================================
+       3. SPEAKING (the app talks)
+       ===================================================== */
+
+    function speak(text, whenDone) {
+      let finished = false;
+
+      // Make sure whenDone runs only once
+      const done = () => {
+        if (!finished) {
+          finished = true;
+          if (whenDone) whenDone();
+        }
+      };
+
+      try {
+        speechSynthesis.cancel();
+        status('Speaking...', 'speaking');
+
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = CODE[L];
+        u.onend = () => setTimeout(done, 300);
+        u.onerror = () => setTimeout(done, 300);
+        speechSynthesis.speak(u);
+
+        // Safety check: some phones never say "finished", so we look every half second
+        const startedAt = Date.now();
+        const check = () => {
+          if (finished) return;
+          const stillTalking = speechSynthesis.speaking || speechSynthesis.pending;
+          if (stillTalking && Date.now() - startedAt < 20000) {
+            setTimeout(check, 500);
+          } else {
+            done();
+          }
+        };
+        setTimeout(check, 2000);
+
+      } catch (e) {
+        done();
+      }
+    }
+
+
+    /* =====================================================
+       4. LISTENING (the app hears the person)
+       ===================================================== */
+
+    function listen(onHeard, lang, onGiveUp) {
+      // If the browser has no speech recognition, ask the person to type
+      if (!SR) {
+        showTyping(onHeard);
+        return;
+      }
+
+      const endTime = Date.now() + WAIT;
+      let gotAnswer = false;
+      let stopped = false;
+
+      status('Listening... take your time', 'listening');
+
+      // Start (or restart) listening. Chrome stops after a few quiet seconds,
+      // so we keep restarting until the 90 seconds are over.
+      const begin = () => {
+        if (gotAnswer || stopped) return;
+
+        // Time is up: say "could not hear", or offer typing after two misses
+        if (Date.now() >= endTime) {
+          stopped = true;
+          fails++;
+          if (fails >= 2) {
+            fails = 0;
+            (onGiveUp || showTyping)(onHeard);
+          } else {
+            speak(T[L].retry, () => listen(onHeard, lang, onGiveUp));
+          }
+          return;
+        }
+
+        rec = new SR();
+        rec.lang = lang || CODE[L];
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+
+        // The person spoke: pass the words on
+        rec.onresult = e => {
+          gotAnswer = true;
+          fails = 0;
+          onHeard(e.results[0][0].transcript);
+        };
+
+        // Something went wrong
+        rec.onerror = e => {
+          if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+            gotAnswer = true;
+            showMicBlocked();
+          } else if (e.error === 'language-not-supported') {
+            gotAnswer = true;
+            showTyping(onHeard);
+          }
+        };
+
+        // Chrome stopped listening: start again after a short pause
+        rec.onend = () => {
+          if (!gotAnswer && !stopped) setTimeout(begin, 400);
+        };
+
+        try {
+          rec.start();
+        } catch (e) {
+          setTimeout(begin, 600);
+        }
+      };
+
+      begin();
+    }
+
+
+    /* =====================================================
+       5. BACKUP SCREENS (typing box, microphone blocked)
+       ===================================================== */
+
+    // Typing box, used only when speech does not work
+    function showTyping(onHeard) {
+      status('Type your answer', 'thinking');
+
+      const box = document.createElement('input');
+      box.setAttribute('aria-label', 'Type your answer');
+      $('area').appendChild(box);
+
+      $('area').appendChild(
+        makeButton(T[L].ok, () => {
+          if (box.value.trim()) {
+            clearArea();
+            onHeard(box.value.trim());
+          }
+        })
+      );
+    }
+
+    // Shown when the person has blocked the microphone
+    function showMicBlocked() {
+      clearArea();
+      status('Microphone is blocked', 'thinking');
+      $('q').textContent =
+        'Tap the lock icon next to the web address, choose Allow for the microphone, then tap TRY AGAIN.';
+      $('area').appendChild(makeButton('TRY AGAIN', () => location.reload()));
+    }
+
+
+    /* =====================================================
+       6. THE SCREENS, IN ORDER
+       ===================================================== */
+
+    // Screen 1: only the big START button
+    function showHome() {
+      status('Ready', 'thinking');
+      $('q').textContent = '';
+      $('step').textContent = '';
+
+      const startButton = makeButton('', startFlow);
+      startButton.id = 'start';
+      startButton.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="#fff"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z"/></svg>' +
+        '<span>START</span>';
+
+      $('area').appendChild(startButton);
+    }
+
+    // After START: check the room is quiet, then go on
+    async function startFlow() {
+      clearArea();
+      status('Checking the room...', 'thinking');
+
+      // Lets the phone speak later (some phones need a tap first)
+      speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+
+      try {
+        // Ask for the microphone and measure loudness for 3 seconds
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const analyser = ctx.createAnalyser();
+        ctx.createMediaStreamSource(stream).connect(analyser);
+
+        const samples = new Uint8Array(analyser.fftSize);
+        let total = 0;
+        let count = 0;
+
+        const timer = setInterval(() => {
+          analyser.getByteTimeDomainData(samples);
+          let squares = 0;
+          samples.forEach(v => { squares += ((v - 128) / 128) ** 2; });
+          total += Math.sqrt(squares / samples.length);
+          count++;
+        }, 100);
+
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        clearInterval(timer);
+        stream.getTracks().forEach(t => t.stop());
+        ctx.close();
+
+        // Too loud: ask the person to move somewhere quiet
+        if (total / count > 0.08) {
+          L = 'en';
+          $('q').textContent = T.en.noisy;
+          speak(T.en.noisy, showHome);
+          return;
+        }
+
+      } catch (e) {
+        showMicBlocked();
+        return;
+      }
+
+      showLanguageStep();
+    }
+
+    // Screen 2: choose Bangla, Hindi or English (by voice or by tapping)
+    function showLanguageStep() {
+      $('step').textContent = 'Step 1 of 8';
+      $('q').textContent = 'Bangla, Hindi or English?';
+
+      const choose = lang => {
+        L = lang;
+        clearArea();
+        $('q').textContent = '';
+        askQuestion(0);
+      };
+
+      addRow(
+        makeButton('বাংলা',   () => choose('bn')),
+        makeButton('हिन्दी',  () => choose('hi')),
+        makeButton('English', () => choose('en'))
+      );
+
+      speak('Bangla, Hindi or English?', () => {
+        listen(
+          text => {
+            if (/bangla|bengali|bengal|বাংলা/i.test(text))      choose('bn');
+            else if (/hindi|हिंदी|हिन्दी/i.test(text))           choose('hi');
+            else if (/english|इंग्लिश|ইংরেজি/i.test(text))        choose('en');
+            else showLanguageStep();
+          },
+          'en-IN',
+          () => {}
+        );
+      });
+    }
+
+    // Screens 3 to 8: ask one question
+    function askQuestion(index) {
+      clearArea();
+      $('step').textContent = 'Step ' + (index + 2) + ' of 8';
+      $('q').textContent = T[L][KEYS[index]];
+
+      speak(T[L][KEYS[index]], () => {
+        listen(heardText => confirmAnswer(index, heardText));
+      });
+    }
+
+    // Repeat the answer back and wait for YES or NO
+    function confirmAnswer(index, heardText) {
+      clearArea();
+      $('heard').textContent = heardText;
+
+      // Read numbers digit by digit, and keep it short
+      let spoken = heardText;
+      if (KEYS[index] === 'who' || KEYS[index] === 'amount') {
+        spoken = heardText.replace(/(\d)/g, '$1 ');
+      }
+      spoken = spoken.slice(0, 140);
+
+      const onYes = () => {
+        if (rec && rec.abort) rec.abort();
+        A[KEYS[index]] = heardText;
+        if (index + 1 < KEYS.length) askQuestion(index + 1);
+        else showComplaint();
+      };
+
+      const onNo = () => {
+        if (rec && rec.abort) rec.abort();
+        askQuestion(index);
+      };
+
+      addRow(
+        makeButton(T[L].no,  onNo,  '✖'),
+        makeButton(T[L].yes, onYes, '✔')
+      );
+
+      speak(T[L].confirm.replace('{x}', spoken), () => {
+        listen(
+          text => {
+            if (NO.test(text))       onNo();
+            else if (YES.test(text)) onYes();
+            else confirmAnswer(index, heardText);
+          },
+          null,
+          () => {}
+        );
+      });
+    }
+
+
+    /* =====================================================
+       7. THE FINISHED COMPLAINT
+       ===================================================== */
+
+    // Builds the complaint text from the confirmed answers
+    function buildComplaint() {
+      return (
+        'To,\n' +
+        'The Cyber Crime Cell / The Bank Manager\n\n' +
+        'Subject: Complaint about online financial fraud\n\n' +
+        'I wish to report an online financial fraud.\n\n' +
+        'What happened (in my own words): ' + A.story + '\n' +
+        'Amount lost: ' + A.amount + '\n' +
+        'Date and time: ' + A.when + '\n' +
+        'How the money was paid: ' + A.mode + '\n' +
+        'Phone number or name used by the other person: ' + A.who + '\n' +
+        'What I was asked to do: ' + A.asked + '\n\n' +
+        'I request that this be investigated and that steps be taken to freeze the money.'
+      );
+    }
+
+    // Shows the complaint and asks if the person wants to copy it
+    function showComplaint() {
+      clearArea();
+      $('step').textContent = 'Step 8 of 8';
+      $('q').textContent = T[L].copyq;
+
+      const box = document.createElement('div');
+      box.id = 'complaint';
+      box.textContent = buildComplaint();
+      $('area').appendChild(box);
+
+      const onYes = () => {
+        // Copy the complaint to the clipboard
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(buildComplaint()).catch(() => {});
+        }
+
+        $('q').textContent = T[L].done;
+        $('area').querySelectorAll('.row').forEach(r => r.remove());
+
+        // Show a SHARE button if the phone supports sharing
+        if (navigator.share) {
+          $('area').appendChild(
+            makeButton(T[L].share, () => {
+              navigator.share({ text: buildComplaint() }).catch(() => {});
+            })
+          );
+        }
+
+        speak(T[L].done);
+      };
+
+      addRow(
+        makeButton(T[L].no,  () => {}, '✖'),
+        makeButton(T[L].yes, onYes,    '✔')
+      );
+
+      speak(T[L].intro + ' ' + T[L].copyq, () => {
+        listen(
+          text => { if (YES.test(text)) onYes(); },
+          null,
+          () => {}
+        );
+      });
+    }
+
+
+    /* =====================================================
+       8. START THE APP
+       ===================================================== */
+    showHome();
+  </script>
+</body>
+</html>
